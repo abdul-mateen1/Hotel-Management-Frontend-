@@ -3,18 +3,12 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   createAIChat,
   getAIByConversationId,
+  transcribeAudio,
 } from "@/services/aiService";
 
 import {
-  Sparkles,
-  Send,
-  Plus,
-  BedDouble,
-  CalendarCheck,
-  ClipboardList,
-  BarChart3,
-  Bot,
-  User,
+  Sparkles, Send, Plus, BedDouble, CalendarCheck,
+  ClipboardList, BarChart3, Bot, User, Mic, Square, Loader2
 } from 'lucide-react';
 
 const SUGGESTION_CARDS = [
@@ -70,11 +64,69 @@ const SUGGESTION_CARDS = [
 //   return `I have noted your request regarding "${userText}".\n\nOnce connected to your live hotel database, I can pull real-time records, update room statuses, or generate custom operational summaries directly from this workspace. How else can I assist with your shift today?`;
 // };
 
+// 2. Add state & refs inside AI component
+
+
 const formatTime = (date) => {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
 const AI = () => {
+
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
+
+  // 3. Recording handlers
+  const handleToggleRecording = async () => {
+    if (isRecording) {
+      mediaRecorderRef.current?.stop();
+      setIsRecording(false);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      audioChunksRef.current = [];
+
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+      };
+
+      mediaRecorder.onstop = async () => {
+        // Stop microphone tracks so browser recording indicator turns off
+        stream.getTracks().forEach((track) => track.stop());
+
+        const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        if (audioBlob.size === 0) return;
+
+        setIsTranscribing(true);
+        try {
+          const res = await transcribeAudio(audioBlob);
+          const transcript = res.data?.text?.trim();
+          if (transcript) {
+            setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+            textareaRef.current?.focus();
+          }
+        } catch (err) {
+          console.error("Transcription error:", err);
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+
+      mediaRecorderRef.current = mediaRecorder;
+      mediaRecorder.start();
+      setIsRecording(true);
+    } catch (err) {
+      console.error("Microphone permission denied or unavailable:", err);
+    }
+  };
+
+
+
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -166,17 +218,17 @@ const AI = () => {
     textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   }, [input]);
 
-  
-const handleSendMessage = async (textToSend) => {
+
+  const handleSendMessage = async (textToSend) => {
     const trimmed = (textToSend ?? input).trim();
 
     if (!trimmed || isTyping) return;
 
     const userMessage = {
-        id: Date.now().toString(),
-        sender: "user",
-        text: trimmed,
-        timestamp: formatTime(new Date()),
+      id: Date.now().toString(),
+      sender: "user",
+      text: trimmed,
+      timestamp: formatTime(new Date()),
     };
 
     // Display user's message immediately
@@ -186,65 +238,65 @@ const handleSendMessage = async (textToSend) => {
     setIsTyping(true);
 
     if (textareaRef.current) {
-        textareaRef.current.style.height = "auto";
+      textareaRef.current.style.height = "auto";
     }
 
     try {
-        // Call your actual ASP.NET Core API
-        const response = await createAIChat({
-            conversationId: conversationId || null,
-            promptKey: "DEFAULT",
-            message: trimmed,
-        });
+      // Call your actual ASP.NET Core API
+      const response = await createAIChat({
+        conversationId: conversationId || null,
+        promptKey: "DEFAULT",
+        message: trimmed,
+      });
 
-        const data = response.data;
+      const data = response.data;
 
-        // Save conversation ID for future messages
-        setConversationId(data.conversationId);
+      // Save conversation ID for future messages
+      setConversationId(data.conversationId);
 
-        localStorage.setItem(
-            "activeAIConversation",
-            String(data.conversationId)
-        );
+      localStorage.setItem(
+        "activeAIConversation",
+        String(data.conversationId)
+      );
 
-        // Display Groq's actual response
-        const aiMessage = {
-            id: data.assistantMessageId,
-            sender: "ai",
-            text: data.reply,
-            timestamp: formatTime(
-                data.createdAt ? new Date(data.createdAt) : new Date()
-            ),
-        };
+      // Display Groq's actual response
+      const aiMessage = {
+        id: data.assistantMessageId,
+        sender: "ai",
+        text: data.reply,
+        timestamp: formatTime(
+          data.createdAt ? new Date(data.createdAt) : new Date()
+        ),
+      };
 
-        setMessages((prev) => [...prev, aiMessage]);
+      setMessages((prev) => [...prev, aiMessage]);
 
     } catch (error) {
-        console.error("AI message error:", error);
+      console.error("AI message error:", error);
 
-        const errorMessage =
-            error.response?.data?.detail ||
-            error.response?.data?.message ||
-            error.response?.data?.title ||
-            "Unable to get a response from the AI. Please try again.";
+      const errorMessage =
+        error.response?.data?.detail ||
+        error.response?.data?.message ||
+        error.response?.data?.title ||
+        "Unable to get a response from the AI. Please try again.";
 
-        setMessages((prev) => [
-            ...prev,
-            {
-                id: `error-${Date.now()}`,
-                sender: "ai",
-                text:
-                    typeof errorMessage === "string"
-                        ? errorMessage
-                        : "Something went wrong while communicating with the AI.",
-                timestamp: formatTime(new Date()),
-            },
-        ]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `error-${Date.now()}`,
+          sender: "ai",
+          text:
+            typeof errorMessage === "string"
+              ? errorMessage
+              : "Something went wrong while communicating with the AI.",
+          timestamp: formatTime(new Date()),
+        },
+      ]);
 
     } finally {
-        setIsTyping(false);
+      setIsTyping(false);
     }
-};
+  };
 
 
   const handleKeyDown = (e) => {
@@ -416,7 +468,7 @@ const handleSendMessage = async (textToSend) => {
       {/* 4. Bottom Composer / Message Input Area */}
       <div className="px-4 sm:px-6 pt-2 pb-4 bg-[#171717] shrink-0">
         <div className="max-w-3xl mx-auto">
-          <div className="relative flex items-end gap-2 p-2 bg-[#222222] border border-neutral-700/80 focus-within:border-[#ff6b00]/70 rounded-2xl transition-colors">
+          {/* <div className="relative flex items-end gap-2 p-2 bg-[#222222] border border-neutral-700/80 focus-within:border-[#ff6b00]/70 rounded-2xl transition-colors">
             <textarea
               ref={textareaRef}
               rows={1}
@@ -430,6 +482,56 @@ const handleSendMessage = async (textToSend) => {
               type="button"
               onClick={() => handleSendMessage()}
               disabled={!input.trim() || isTyping}
+              aria-label="Send message"
+              className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#ff6b00] hover:bg-[#e66000] disabled:bg-neutral-700 disabled:text-gray-500 text-white shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </div> */}
+
+          <div className="relative flex items-end gap-2 p-2 bg-[#222222] border border-neutral-700/80 focus-within:border-[#ff6b00]/70 rounded-2xl transition-colors">
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                isRecording
+                  ? "Listening... Click stop when done"
+                  : isTranscribing
+                    ? "Transcribing voice..."
+                    : "Ask anything about your hotel..."
+              }
+              disabled={isRecording || isTranscribing}
+              className="w-full max-h-40 px-2.5 py-2 bg-transparent text-sm text-white placeholder-gray-400 resize-none focus:outline-none leading-relaxed disabled:opacity-60"
+            />
+
+            {/* Mic / Stop Button */}
+            <button
+              type="button"
+              onClick={handleToggleRecording}
+              disabled={isTyping || isTranscribing}
+              aria-label={isRecording ? "Stop recording" : "Start voice input"}
+              className={`flex items-center justify-center w-9 h-9 rounded-xl shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isRecording
+                  ? "bg-red-500/20 text-red-400 border border-red-500/40 animate-pulse"
+                  : "bg-[#292929] hover:bg-neutral-700 text-gray-300 border border-neutral-700/70"
+                }`}
+            >
+              {isTranscribing ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#ff6b00]" />
+              ) : isRecording ? (
+                <Square className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <Mic className="w-4 h-4" />
+              )}
+            </button>
+
+            {/* Existing Send Button */}
+            <button
+              type="button"
+              onClick={() => handleSendMessage()}
+              disabled={!input.trim() || isTyping || isRecording || isTranscribing}
               aria-label="Send message"
               className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#ff6b00] hover:bg-[#e66000] disabled:bg-neutral-700 disabled:text-gray-500 text-white shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
