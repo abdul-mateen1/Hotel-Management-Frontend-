@@ -11,7 +11,9 @@ export const createRoom = (roomData) => api.post("Room", roomData);
 export const getRoomById = (id) => api.get(`Room/${id}`);
 export const updateRoomById = (id, roomData) => api.put(`Room/${id}`, roomData);
 export const deleteRoomById = (id) => api.delete(`Room/${id}`);
-
+export const getAvailableRooms = (params) => {
+  return api.get("Room/available", { params });
+};
 
 // RoomType Services
 

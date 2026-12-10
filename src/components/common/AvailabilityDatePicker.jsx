@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { getAvailableDatesForARoom } from '@/services/reservationService';
+import { getAvailableDatesForARoom } from "@/services/reservationService";
 
 const toYMD = (date) => {
   const y = date.getFullYear();
@@ -14,11 +14,42 @@ const parseYMD = (ymd) => {
   return new Date(y, m - 1, d);
 };
 
+// Safely normalizes whatever date format Reservations/rooms/{roomId}/available-dates returns
+const extractBookedDateSet = (response) => {
+  const set = new Set();
+  const raw = response?.data ?? response;
+
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.bookedDates)
+      ? raw.bookedDates
+      : Array.isArray(raw?.unavailableDates)
+        ? raw.unavailableDates
+        : [];
+
+  for (const item of list) {
+    if (typeof item === "string") {
+      set.add(item.slice(0, 10));
+    } else if (item && typeof item === "object") {
+      const dateVal = item.date ?? item.bookedDate ?? item.day;
+      if (dateVal && item.isAvailable === false) {
+        set.add(String(dateVal).slice(0, 10));
+      } else if (dateVal && item.isBooked === true) {
+        set.add(String(dateVal).slice(0, 10));
+      } else if (dateVal && item.isAvailable === undefined && item.isBooked === undefined) {
+        set.add(String(dateVal).slice(0, 10));
+      }
+    }
+  }
+
+  return set;
+};
+
 export default function AvailabilityDatePicker({
   roomId,
   checkInDate,
   checkOutDate,
-  onChangeDates, // ({ checkInDate, checkOutDate }) => void
+  onChangeDates,
 }) {
   const today = useMemo(() => {
     const now = new Date();
@@ -28,7 +59,7 @@ export default function AvailabilityDatePicker({
   const [viewMonth, setViewMonth] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
   );
-  const [activeField, setActiveField] = useState("checkIn"); // "checkIn" | "checkOut"
+  const [activeField, setActiveField] = useState("checkIn");
   const [bookedDates, setBookedDates] = useState(() => new Set());
   const [loadingDates, setLoadingDates] = useState(false);
 
@@ -45,15 +76,9 @@ export default function AvailabilityDatePicker({
     const loadAvailability = async () => {
       setLoadingDates(true);
       try {
-        const data = await getAvailableDatesForARoom({
-          roomId,
-          fromDate: toYMD(monthStart),
-          toDate: toYMD(monthEnd),
-          selectedCheckInDate: checkInDate || undefined,
-        });
-
+        const res = await getAvailableDatesForARoom(roomId);
         if (!cancelled) {
-          setBookedDates(extractBookedDateSet(data));
+          setBookedDates(extractBookedDateSet(res));
         }
       } catch (err) {
         console.error("Failed to load available dates:", err);
@@ -67,11 +92,10 @@ export default function AvailabilityDatePicker({
     return () => {
       cancelled = true;
     };
-  }, [roomId, viewMonth, checkInDate]);
+  }, [roomId]);
 
-  // Build calendar cells including leading blanks for weekday alignment
   const calendarCells = useMemo(() => {
-    const startWeekday = monthStart.getDay(); // 0 = Sun
+    const startWeekday = monthStart.getDay();
     const daysInMonth = monthEnd.getDate();
     const cells = [];
 
@@ -82,7 +106,7 @@ export default function AvailabilityDatePicker({
       cells.push(new Date(viewMonth.getFullYear(), viewMonth.getMonth(), day));
     }
     return cells;
-  }, [viewMonth]);
+  }, [monthStart, monthEnd, viewMonth]);
 
   const isRangeClearOfBooked = (startYmd, endYmd) => {
     const start = parseYMD(startYmd);
@@ -98,7 +122,7 @@ export default function AvailabilityDatePicker({
   };
 
   const handleDayClick = (dateObj) => {
-    if (!roomId || !dateObj) return;
+    if (!dateObj) return;
     const clickedYmd = toYMD(dateObj);
     if (dateObj < today || bookedDates.has(clickedYmd)) return;
 
@@ -114,7 +138,6 @@ export default function AvailabilityDatePicker({
         return;
       }
       if (!isRangeClearOfBooked(checkInDate, clickedYmd)) {
-        // If a red date sits between check-in and check-out, start fresh from clicked date
         onChangeDates({ checkInDate: clickedYmd, checkOutDate: "" });
         setActiveField("checkOut");
         return;
@@ -131,14 +154,13 @@ export default function AvailabilityDatePicker({
 
   return (
     <div className="space-y-4">
-      {/* Check-In / Check-Out Selector Boxes */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <button
           type="button"
           onClick={() => setActiveField("checkIn")}
-          className={`text-left rounded-lg border p-3 transition ${
+          className={`rounded-lg border p-3 text-left transition ${
             activeField === "checkIn"
-              ? "border-orange-500 ring-2 ring-orange-500/30 bg-orange-50/40"
+              ? "border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/30"
               : "border-gray-300 bg-white hover:border-gray-400"
           }`}
         >
@@ -153,9 +175,9 @@ export default function AvailabilityDatePicker({
         <button
           type="button"
           onClick={() => setActiveField("checkOut")}
-          className={`text-left rounded-lg border p-3 transition ${
+          className={`rounded-lg border p-3 text-left transition ${
             activeField === "checkOut"
-              ? "border-orange-500 ring-2 ring-orange-500/30 bg-orange-50/40"
+              ? "border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/30"
               : "border-gray-300 bg-white hover:border-gray-400"
           }`}
         >
@@ -168,7 +190,6 @@ export default function AvailabilityDatePicker({
         </button>
       </div>
 
-      {/* Calendar Grid */}
       <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
           <button
@@ -205,8 +226,7 @@ export default function AvailabilityDatePicker({
           </button>
         </div>
 
-        {/* Weekday Headers */}
-        <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-gray-500 mb-1.5">
+        <div className="mb-1.5 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-gray-500">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
             <div key={d} className="py-1">
               {d}
@@ -214,7 +234,6 @@ export default function AvailabilityDatePicker({
           ))}
         </div>
 
-        {/* Days */}
         <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
           {calendarCells.map((dateObj, idx) => {
             if (!dateObj) {
@@ -252,15 +271,9 @@ export default function AvailabilityDatePicker({
               <button
                 key={ymd}
                 type="button"
-                disabled={!roomId || isPast || isBooked}
+                disabled={isPast || isBooked}
                 onClick={() => handleDayClick(dateObj)}
-                title={
-                  !roomId
-                    ? "Select a room first"
-                    : isBooked
-                    ? "Occupied"
-                    : "Available"
-                }
+                title={isBooked ? "Occupied" : "Available"}
                 className={`h-9 w-full rounded-lg border transition ${dayStyle}`}
               >
                 {dateObj.getDate()}
@@ -269,7 +282,6 @@ export default function AvailabilityDatePicker({
           })}
         </div>
 
-        {/* Legend */}
         <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-gray-100 pt-2.5 text-xs text-gray-600">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-3 rounded border border-emerald-400 bg-emerald-100" />
