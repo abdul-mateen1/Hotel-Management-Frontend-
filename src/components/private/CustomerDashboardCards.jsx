@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import FoodCart from "@/components/private/FoodCart";
 import {
   Bar,
@@ -7,7 +7,7 @@ import {
   ChartTooltip,
   Grid,
 } from "@/components/ui/charts";
-
+import {getRoles} from '@/services/rolesService';
 
 const DEFAULT_METRICS = {
   totalRegisteredCustomers: 4820,
@@ -20,11 +20,26 @@ const DEFAULT_METRICS = {
   totalReviewsCount: 1284,
 };
 
+const [roles, setRoles]  = useState([]);
+useEffect(() =>  {
+  const fetchRoles = async () => {
+    try{
+      
+      const rolesResponse = await getRoles();
+      setRoles(rolesResponse.data);
+
+    }catch(error){
+      console.error("Error fetching Roles");
+    }
+  }
+})
 const CustomerDashboardCards = ({ metrics: incomingMetrics }) => {
   const metrics = {
     ...DEFAULT_METRICS,
     ...(incomingMetrics && typeof incomingMetrics === "object" ? incomingMetrics : {}),
   };
+
+  const roleCheck = localStorage.getItem("role");
 
   // Calculate occupancy percentage for Card 2's progress bar
   const occupancyPercentage =
@@ -40,6 +55,8 @@ const CustomerDashboardCards = ({ metrics: incomingMetrics }) => {
   ];
   return (
     <div>
+      
+
       <div className="grid grid-cols-1 gaps-6 lg:grid-cols-1 mx-10 my-10" >
         {/* Chart  */}
         <div className="flex flex-col justify-between rounded-xl border-slate-200 " >
@@ -55,6 +72,7 @@ const CustomerDashboardCards = ({ metrics: incomingMetrics }) => {
 
 
         {/* CARD 1: Total Registered Users (Classic Trend Card) */}
+        {roleCheck ==1 && 
         <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow hover:shadow-md">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-500">Total Customers</span>
@@ -87,8 +105,10 @@ const CustomerDashboardCards = ({ metrics: incomingMetrics }) => {
             </div>
           </div>
         </div>
+        }
 
         {/* CARD 2: Currently Checked-In Guests (Capacity Progress Bar Card) */}
+        {roleCheck ==1 && 
         <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow hover:shadow-md">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-500">Checked-In Guests</span>
@@ -121,6 +141,7 @@ const CustomerDashboardCards = ({ metrics: incomingMetrics }) => {
             </div>
           </div>
         </div>
+        }
 
         {/* CARD 3: VIP & Loyalty Members (Split Breakdown Card) */}
         <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow hover:shadow-md">

@@ -13,8 +13,7 @@ import { loginUser, myAccess } from "@/services/authService";
 // import { loginUser, myAccess } from "@/services/authService";
 
 export function useMultiStepBooking({
-  loginUser,
-  myAccess,
+  
   setAccess,
 } = {}) {
   const navigate = useNavigate();
@@ -409,7 +408,7 @@ export function useMultiStepBooking({
         roomIds: selectedRoomIds,
       });
 
-      navigate("/guest/dashboard");
+      navigate("/dashboard");
     } catch (error) {
       console.error("Booking failed:", error);
       setErrorMsg(
